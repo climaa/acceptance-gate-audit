@@ -1,0 +1,87 @@
+name: acceptance-gate audit
+description: A static, level 1 audit of a JavaScript or TypeScript repository, as a Markdown report. Runs nothing of the repository.
+author: Carlos Lima
+branding:
+  icon: check-square
+  color: gray-dark
+
+inputs:
+  path:
+    description: The checkout to audit. It is only read, and left as it was.
+    default: ${{ github.workspace }}
+  census-ref:
+    description: The acceptance-gate release whose census runs the audit. Pinned so a report is reproducible.
+    default: v1.13.1
+  summary:
+    description: Write the report to the job summary.
+    default: "true"
+  out-of-scope:
+    description: What a repository census cannot measure (no root package.json) does to the step. `notice` passes it with a notice, `fail` fails it.
+    default: notice
+
+outputs:
+  report:
+    description: Path of the Markdown report. Empty when the repository is out of scope.
+    value: ${{ steps.audit.outputs.report }}
+  directory:
+    description: Directory holding discovery.json, measurement.json, verdict.md and report.md.
+    value: ${{ steps.audit.outputs.directory }}
+
+runs:
+  using: composite
+  steps:
+    # Outside the workspace: actions/checkout can only write under $GITHUB_WORKSPACE,
+    # which is the checkout being audited, and an audit leaves that as it was.
+    - name: Fetch census
+      id: census
+      shell: bash
+      env:
+        REF: ${{ inputs.census-ref }}
+      run: |
+        dir="$RUNNER_TEMP/acceptance-gate-census"
+        git clone --quiet --depth 1 --branch "$REF" https://github.com/climaa/acceptance-gate "$dir"
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+        echo "node=$(cat "$dir/.nvmrc")" >> "$GITHUB_OUTPUT"
+
+    - name: Set up Node
+      uses: actions/setup-node@v7
+      with:
+        node-version: ${{ steps.census.outputs.node }}
+
+    - name: Enable pnpm
+      shell: bash
+      run: corepack enable
+
+    - name: Install census
+      shell: bash
+      working-directory: ${{ steps.census.outputs.dir }}
+      run: pnpm install --frozen-lockfile --filter '@gate/census...'
+
+    - name: Audit
+      id: audit
+      shell: bash
+      env:
+        CENSUS: ${{ steps.census.outputs.dir }}
+        AUDIT_PATH: ${{ inputs.path }}
+        OUT_OF_SCOPE: ${{ inputs.out-of-scope }}
+        SUMMARY: ${{ inputs.summary }}
+      run: |
+        out="$RUNNER_TEMP/acceptance-gate-audit"
+        echo "directory=$out" >> "$GITHUB_OUTPUT"
+        set +e
+        "$GITHUB_ACTION_PATH/audit.sh" "$AUDIT_PATH" "$out" "$CENSUS"
+        status=$?
+        set -e
+        if [ "$status" -eq 2 ]; then
+          echo "report=" >> "$GITHUB_OUTPUT"
+          if [ "$OUT_OF_SCOPE" = fail ]; then
+            echo "::error::Out of scope: census measures JavaScript and TypeScript repositories with a root package.json."
+            exit 1
+          fi
+          echo "::notice::Out of scope: census measures JavaScript and TypeScript repositories with a root package.json."
+          exit 0
+        fi
+        [ "$status" -eq 0 ] || exit "$status"
+        echo "report=$out/report.md" >> "$GITHUB_OUTPUT"
+        [ "$SUMMARY" = true ] && cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
+        exit 0

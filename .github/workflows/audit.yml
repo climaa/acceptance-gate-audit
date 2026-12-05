@@ -1,0 +1,66 @@
+# Runs this Action, from this commit, on the owner's own public repositories: on every
+# push, on every pull request and once a week. Each job checks that the audited checkout
+# is left byte for byte as it was, and that an out-of-scope repository is a notice.
+name: audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { repository: climaa/acceptance-gate, scope: in }
+          - { repository: climaa/fashion-app, scope: in }
+          - { repository: climaa/dapp-penalty, scope: in }
+          - { repository: climaa/movies-app, scope: out }
+    name: ${{ matrix.repository }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: action
+          persist-credentials: false
+
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ matrix.repository }}
+          path: target
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Hash the checkout before
+        run: ./action/scripts/tree-hash.sh target > "$RUNNER_TEMP/before"
+
+      - id: audit
+        uses: ./action
+        with:
+          path: target
+
+      - name: The checkout is as it was
+        run: |
+          ./action/scripts/tree-hash.sh target > "$RUNNER_TEMP/after"
+          diff "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
+
+      - name: In scope, a report; out of scope, none
+        env:
+          REPORT: ${{ steps.audit.outputs.report }}
+          SCOPE: ${{ matrix.scope }}
+        run: |
+          if [ "$SCOPE" = in ]; then test -s "$REPORT"; else test -z "$REPORT"; fi
+
+      - if: matrix.scope == 'in'
+        uses: actions/upload-artifact@v7
+        with:
+          name: report-${{ strategy.job-index }}
+          path: ${{ steps.audit.outputs.directory }}
