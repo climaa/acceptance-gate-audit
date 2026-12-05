@@ -45,6 +45,19 @@ with `actions/upload-artifact`.
 | `report`    | Path of `report.md`; empty when the repository is out of scope.     |
 | `directory` | `discovery.json`, `measurement.json`, `verdict.md` and `report.md`. |
 
+## A sample report
+
+[`examples/fashion-app.md`](examples/fashion-app.md) is the report this Action wrote, unedited, for
+[climaa/fashion-app](https://github.com/climaa/fashion-app), run from `@v1` exactly as above by
+this repository's own workflow. It opens by saying that nobody has read the repository, names no
+priority, says what discovery could not settle (no Node version pinned, no test runner, no
+Storybook, no acceptance suite) and what it did not run, and lists 8 gaps in an appendix: 6 files
+never imported, coverage not measured and no acceptance suite. One of the six is wrong: `server.js` is
+never imported because `npm run dev` starts it (`node server`). Telling those apart is the
+reading the report leaves to a person.
+
+To pin past a moving tag, use the full commit SHA of a release instead of `@v1`.
+
 ## What the report says, and what it cannot
 
 The report groups what static analysis finds by theme: functions over the complexity ceiling,
