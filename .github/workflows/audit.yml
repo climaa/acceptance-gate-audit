@@ -1,6 +1,8 @@
 # Runs this Action, from this commit, on the owner's own public repositories: on every
 # push, on every pull request and once a week. Each job checks that the audited checkout
 # is left byte for byte as it was, and that an out-of-scope repository is a notice.
+# `published` runs the released Action as a user writes it, `@v1`: it is the proof that
+# the moving tag resolves, and its report is the README's sample.
 name: audit
 
 on:
@@ -63,4 +65,27 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: report-${{ strategy.job-index }}
+          path: ${{ steps.audit.outputs.directory }}
+
+  published:
+    name: climaa/fashion-app (@v1, as a user writes it)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: climaa/fashion-app
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: audit
+        uses: climaa/acceptance-gate-audit@v1
+
+      - name: A report was written
+        env:
+          REPORT: ${{ steps.audit.outputs.report }}
+        run: test -s "$REPORT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: report-published
           path: ${{ steps.audit.outputs.directory }}
